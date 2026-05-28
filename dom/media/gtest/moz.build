@@ -21,6 +21,7 @@ LOCAL_INCLUDES += [
 ]
 
 UNIFIED_SOURCES += [
+    "MultifuzzAudioCallbackDriver.cpp",
     "MockMediaResource.cpp",
     "TestAudioBuffer.cpp",
     "TestAudioBuffers.cpp",
