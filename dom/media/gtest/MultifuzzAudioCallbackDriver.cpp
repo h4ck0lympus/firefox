@@ -91,6 +91,35 @@ static void MultifuzzResetFeedback() {
   gMultifuzzProgramStartNs.store(MultifuzzNowNs(), std::memory_order_relaxed);
 }
 
+// Plumbing-validation only: a deterministic data race TSan must report. Reached
+// solely via opcode 200 sent directly over the runner protocol (it is NOT a
+// grammar action), so on a TSan build it proves the
+// __tsan_on_report -> status=2 -> tsan_race/ path end to end. On an opt build it
+// runs cleanly and reports nothing.
+static int gMultifuzzRaceVictim = 0;
+
+static void MultifuzzForceRace() {
+  gMultifuzzRaceVictim = 0;
+  std::thread writer([] {
+    for (int i = 0; i < 100000; ++i) {
+      gMultifuzzRaceVictim += 1;
+      if ((i & 0x3ff) == 0) {
+        std::this_thread::yield();
+      }
+    }
+  });
+  std::thread racer([] {
+    for (int i = 0; i < 100000; ++i) {
+      gMultifuzzRaceVictim -= 1;
+      if ((i & 0x3ff) == 0) {
+        std::this_thread::yield();
+      }
+    }
+  });
+  writer.join();
+  racer.join();
+}
+
 static void MultifuzzRecordAction(uint32_t aOpcode, uint32_t aActiveActions) {
   const uint64_t start =
       gMultifuzzProgramStartNs.load(std::memory_order_relaxed);
@@ -217,6 +246,10 @@ class MultifuzzAudioContext final {
         return 0;
       case 17:
         std::this_thread::sleep_for(std::chrono::microseconds(aAction.arg0));
+        return 0;
+      case 200:
+        // Validation-only intentional race (see MultifuzzForceRace).
+        MultifuzzForceRace();
         return 0;
       case 255:
         Teardown();

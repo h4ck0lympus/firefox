@@ -1,0 +1,20 @@
+# Local ThreadSanitizer build for multifuzz race validation.
+# Uses a SEPARATE objdir so it never clobbers the working opt build in
+# obj-x86_64-pc-linux-gnu.
+#
+# Build:   MOZCONFIG=$PWD/mozconfig.tsan ./mach build
+# Then:    MOZCONFIG=$PWD/mozconfig.tsan ./mach gtest MultifuzzAudioCallbackDriver.PersistentRunner
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-tsan
+
+# Enable TSan-specific code and build workarounds.
+ac_add_options --enable-thread-sanitizer
+
+# Required by TSan.
+ac_add_options --disable-jemalloc
+ac_add_options --disable-crashreporter
+ac_add_options --disable-profiling
+
+# Keep symbols so TSan reports symbolize.
+ac_add_options --disable-install-strip
+
+export LLVM_SYMBOLIZER=/usr/bin/llvm-symbolizer-18
