@@ -57,25 +57,16 @@ struct MultifuzzCAction {
 // the feedback map itself as a race.
 constexpr size_t kMultifuzzFeedbackSize = 8192;
 static std::array<std::atomic<uint8_t>, kMultifuzzFeedbackSize> gMultifuzzFeedback;
-static std::atomic<uint32_t> gMultifuzzRaceCount{0};
 static std::atomic<uint32_t> gMultifuzzActiveActions{0};
 static std::atomic<uint64_t> gMultifuzzProgramStartNs{0};
 
-// Keep a TSan build reporting-but-not-aborting so the persistent runner can
-// turn each report into a status code and keep serving. die_after_fork=0 guards
-// the worker threads the runner spawns. On an opt build this is a harmless
-// unused export. If the hosting Firefox TSan build already defines its own
-// __tsan_default_options, drop this definition to avoid a duplicate symbol.
-extern "C" MOZ_EXPORT const char* __tsan_default_options() {
-  return "halt_on_error=0:die_after_fork=0";
-}
-
-// Set by the TSan runtime when a data race is reported while a Firefox TSan
-// build hosts this runner. On an opt build it is simply never called, so the
-// runner still works as a no-race smoke harness.
-extern "C" MOZ_EXPORT void __tsan_on_report(void*) {
-  gMultifuzzRaceCount.fetch_add(1, std::memory_order_relaxed);
-}
+// Race detection is intentionally NOT handled here. Firefox already defines
+// __tsan_default_options (build/sanitizers/TsanOptions.cpp) with
+// halt_on_error=1:abort_on_error=1, so a TSan data race ABORTS this runner
+// process. The Rust side detects that the runner died, scans its captured
+// output for "ThreadSanitizer: data race", classifies the in-flight input as
+// tsan_race, saves it, and restarts Firefox. An in-process __tsan_on_report hook
+// was tried and is not invoked by this compiler-rt, so it was removed.
 
 static uint64_t MultifuzzNowNs() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -745,12 +736,11 @@ static int MultifuzzRunPersistentServer(const char* aSockPath) {
       MultifuzzResetFeedback();
       status = 3;
     } else {
-      const uint32_t raceBefore =
-          gMultifuzzRaceCount.load(std::memory_order_relaxed);
+      // A TSan data race aborts the process here (Firefox's abort_on_error=1);
+      // the Rust side observes the death and classifies it. Otherwise report
+      // ok/action-failed.
       const bool ok = ExecuteProgram(program);
-      const uint32_t raceAfter =
-          gMultifuzzRaceCount.load(std::memory_order_relaxed);
-      status = (raceAfter != raceBefore) ? 2 : (ok ? 0 : 1);
+      status = ok ? 0 : 1;
     }
 
     std::array<uint8_t, kMultifuzzFeedbackSize> snapshot;
