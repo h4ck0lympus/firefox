@@ -74,8 +74,15 @@ cargo_build_flags += $(filter -j1,$(MAKEFLAGS))
 # build-std is still pretty experimental, we need to explicitly request
 # the panic_abort crate for `panic = "abort"` support.
 ifdef MOZ_TSAN
-cargo_build_flags += -Zbuild-std=std,panic_abort
-RUSTFLAGS += -Zsanitizer=thread
+# Local multifuzz TSan build: rustc requires -Zbuild-std whenever a crate is
+# built with -Zsanitizer (deps core/std must match the sanitizer ABI), but
+# build-std needs the stdlib's own crate deps which this offline vendored tree
+# does not carry (e.g. cfg-if 1.0.4). So build Rust UNINSTRUMENTED here; the C++
+# is still TSan-instrumented via clang -fsanitize=thread, which is enough for the
+# C++ targets (audio shim, ForceRace self-test). To instrument Rust too (needed
+# for WebRender-internal races), vendor the std deps and restore:
+#   cargo_build_flags += -Zbuild-std=std,panic_abort
+#   RUSTFLAGS += -Zsanitizer=thread
 endif
 
 rustflags_sancov =

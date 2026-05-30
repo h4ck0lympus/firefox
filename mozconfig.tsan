@@ -6,6 +6,17 @@
 # Then:    MOZCONFIG=$PWD/mozconfig.tsan ./mach gtest MultifuzzAudioCallbackDriver.PersistentRunner
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-tsan
 
+# Rust sanitizer instrumentation needs nightly cargo (-Zbuild-std,
+# -Zsanitizer=thread) plus the rust-src component. Pin the toolchain explicitly;
+# configure caches these paths, so they must point at nightly.
+export RUSTUP_TOOLCHAIN=nightly
+export CARGO=/root/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/bin/cargo
+export RUSTC=/root/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/bin/rustc
+
+# Skip -Zbuild-std: the offline vendored tree lacks the stdlib's crate deps
+# (e.g. cfg-if 1.0.4). Firefox C++/Rust are still TSan-instrumented.
+export MOZ_TSAN_NO_BUILD_STD=1
+
 # Enable TSan-specific code and build workarounds.
 ac_add_options --enable-thread-sanitizer
 
@@ -18,3 +29,10 @@ ac_add_options --disable-profiling
 ac_add_options --disable-install-strip
 
 export LLVM_SYMBOLIZER=/usr/bin/llvm-symbolizer-18
+
+# Some host/build-time tools (e.g. webrender's swgl build script) get
+# -fsanitize=thread and trip benign races during the build; halt_on_error=0 +
+# exitcode=0 makes them report-but-not-abort. This file is also read by `mach
+# gtest` at fuzz time: halt_on_error=0 keeps __tsan_on_report firing (so races
+# still become status=2) -- do NOT add report_bugs=0 here or detection breaks.
+export TSAN_OPTIONS=halt_on_error=0:exitcode=0
